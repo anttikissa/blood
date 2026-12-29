@@ -2990,3 +2990,155 @@ test "native backend masks bool ABI lanes to bit 0 without masking Option or wor
         }
     }
 }
+
+priv fn nt_try_crypto_aes_fn(def: u32, bounds: Bounds) -> BirFunction {
+    let params: Vec<BirParam> = [
+        BirParam { name: "dl", slot: 0, ty: 1, convention: .Read },
+        BirParam { name: "rl", slot: 1, ty: 1, convention: .Read },
+        BirParam { name: "il", slot: 2, ty: 1, convention: .Read },
+        BirParam { name: "sl", slot: 3, ty: 1, convention: .Read },
+    ]
+    let slots: Vec<BirSlot> = [
+        xt_slot(0, "dl", 1, .ParamValue), xt_slot(1, "rl", 1, .ParamValue),
+        xt_slot(2, "il", 1, .ParamValue), xt_slot(3, "sl", 1, .ParamValue),
+        xt_slot(4, "dst", 5, .Local), xt_slot(5, "tmp", 5, .Local),
+    ]
+    let code: Vec<BirInst> = [
+        xt_const(0, .U64, 0x1000),
+        xt_load(1, 0), xt_load(2, 1), xt_load(3, 2), xt_load(4, 3),
+        xt_inst(.RtSliceFromParts { dst: 5, elem_ty: 3, place: jp(5), data: 0, len: 1 }),
+        xt_store(4, 5),
+        xt_inst(.RtSliceFromParts { dst: 6, elem_ty: 3, place: jp(5), data: 0, len: 2 }),
+        xt_inst(.RtSliceFromParts { dst: 7, elem_ty: 3, place: jp(5), data: 0, len: 3 }),
+        xt_inst(.RtSliceFromParts { dst: 8, elem_ty: 3, place: jp(5), data: 0, len: 4 }),
+        xt_inst(.CryptoAesCtrXor { dst_ok: 9, dst: jp(4), rk: 6, iv_ctr: 7, src: 8, bounds }),
+    ]
+    xt_fn(def, .None, move params, 8, move slots, [1, 1, 1, 1, 1, 5, 5, 5, 5, 8], [xt_res(move code, 9)])
+}
+
+test "native try_crypto ops lower and execute false returns and bounds traps on arm64 and x64" {
+    let m = xt_base()
+    m.types.push(.Scalar(.U8))  // 3
+    m.types.push(.Scalar(.U32)) // 4
+    m.types.push(.Slice { elem: 3 }) // 5: [u8]
+    m.types.push(.Slice { elem: 1 }) // 6: [u64]
+    m.types.push(.Slice { elem: 4 }) // 7: [u32]
+    m.types.push(.Bool)              // 8: bool
+    let defs: Vec<u32> = []
+    let syms: Vec<AsmSymbol> = []
+    nt_unit_exec_add(mut m, mut defs, mut syms, 0, "nt_tc_aes_chk", nt_try_crypto_aes_fn(0, .Checked))
+    nt_unit_exec_add(mut m, mut defs, mut syms, 1, "nt_tc_aes_prv", nt_try_crypto_aes_fn(1, .Proved))
+    nt_unit_exec_add(mut m, mut defs, mut syms, 2, "nt_tc_ghash", xt_fn(
+        2, .None,
+        [BirParam { name: "tl", slot: 0, ty: 1, convention: .Read }, BirParam { name: "hl", slot: 1, ty: 1, convention: .Read }],
+        8,
+        [xt_slot(0, "tl", 1, .ParamValue), xt_slot(1, "hl", 1, .ParamValue), xt_slot(2, "tag", 5, .Local), xt_slot(3, "tmp", 5, .Local)],
+        [1, 1, 1, 5, 5, 8],
+        [xt_res([
+            xt_const(0, .U64, 0x1000), xt_load(1, 0), xt_load(2, 1),
+            xt_inst(.RtSliceFromParts { dst: 3, elem_ty: 3, place: jp(3), data: 0, len: 1 }),
+            xt_store(2, 3),
+            xt_inst(.RtSliceFromParts { dst: 4, elem_ty: 3, place: jp(3), data: 0, len: 2 }),
+            xt_inst(.CryptoGhashBlocks { dst_ok: 5, tag: jp(2), h: 4, blocks: 4, bounds: .Checked }),
+        ], 5)],
+    ))
+    nt_unit_exec_add(mut m, mut defs, mut syms, 3, "nt_tc_sha512", xt_fn(
+        3, .None,
+        [BirParam { name: "sl", slot: 0, ty: 1, convention: .Read }],
+        8,
+        [xt_slot(0, "sl", 1, .ParamValue), xt_slot(1, "st", 6, .Local), xt_slot(2, "tmp", 6, .Local), xt_slot(3, "blk", 5, .Local)],
+        [1, 1, 6, 5, 8],
+        [xt_res([
+            xt_const(0, .U64, 0x1000), xt_load(1, 0),
+            xt_inst(.RtSliceFromParts { dst: 2, elem_ty: 1, place: jp(2), data: 0, len: 1 }),
+            xt_store(1, 2),
+            xt_inst(.RtSliceFromParts { dst: 3, elem_ty: 3, place: jp(3), data: 0, len: 1 }),
+            xt_inst(.CryptoSha512Blocks { dst_ok: 4, state: jp(1), blocks: 3, bounds: .Checked }),
+        ], 4)],
+    ))
+    nt_unit_exec_add(mut m, mut defs, mut syms, 4, "nt_tc_sha1", xt_fn(
+        4, .None,
+        [BirParam { name: "sl", slot: 0, ty: 1, convention: .Read }],
+        8,
+        [xt_slot(0, "sl", 1, .ParamValue), xt_slot(1, "st", 7, .Local), xt_slot(2, "tmp", 7, .Local), xt_slot(3, "blk", 5, .Local)],
+        [1, 1, 7, 5, 8],
+        [xt_res([
+            xt_const(0, .U64, 0x1000), xt_load(1, 0),
+            xt_inst(.RtSliceFromParts { dst: 2, elem_ty: 4, place: jp(2), data: 0, len: 1 }),
+            xt_store(1, 2),
+            xt_inst(.RtSliceFromParts { dst: 3, elem_ty: 3, place: jp(3), data: 0, len: 1 }),
+            xt_inst(.CryptoSha1Blocks { dst_ok: 4, state: jp(1), blocks: 3, bounds: .Checked }),
+        ], 4)],
+    ))
+
+    let x64_obj = elf64_object(native_image(m, defs, syms, .X86_64Linux, .None)?)?
+    assert x64_obj.view_of()[0..4].eq(b"\x7fELF")
+    let a64_obj = elf64_object(native_image(m, defs, syms, .Aarch64Linux, .None)?)?
+    assert a64_obj.view_of()[0..4].eq(b"\x7fELF")
+    let mac_obj = macho64_object(native_image(m, defs, syms, .Aarch64MacOs, .None)?) ?? return assert false
+    assert mac_obj.len() > 32
+
+    let sites = NativeProgram { owner: "try_crypto" }
+    let arm_prv = lower_dev_arm64(m, 1, [], sites.clone())?
+    let x64_prv = lower_dev_x64(move m, 1, [], move sites, .X86_64Linux)?
+    // AES round-key length guard always stays emitted even when `bounds` is `.Proved`.
+    let arm_has_bc = for r in arm_prv.relocs { if r.symbol.contains("bounds_check") { break true } } else { false }
+    let x64_has_bc = for r in x64_prv.relocs { if r.symbol.contains("bounds_check") { break true } } else { false }
+    assert arm_has_bc && x64_has_bc
+
+    let c_src = """
+        #include <signal.h>
+        #include <stdint.h>
+        #include <sys/wait.h>
+        #include <unistd.h>
+        _Alignas(64) uint8_t __blood_buf_empty[8] = {0};
+        extern uint8_t nt_tc_aes_chk(uint64_t dl, uint64_t rl, uint64_t il, uint64_t sl);
+        extern uint8_t nt_tc_aes_prv(uint64_t dl, uint64_t rl, uint64_t il, uint64_t sl);
+        extern uint8_t nt_tc_ghash(uint64_t tl, uint64_t hl);
+        extern uint8_t nt_tc_sha512(uint64_t sl);
+        extern uint8_t nt_tc_sha1(uint64_t sl);
+        #define MUST_TRAP(call) do { pid_t pid = fork(); if (pid < 0) return 90; if (pid == 0) { volatile uint8_t r = (call); (void)r; _exit(0); } int st = 0; if (waitpid(pid, &st, 0) != pid || !WIFSIGNALED(st) || (WTERMSIG(st) != SIGILL && WTERMSIG(st) != SIGTRAP)) return 100 + __LINE__; } while (0)
+        int main(void) {
+            if (nt_tc_aes_chk(16, 176, 16, 16) != 0) return 1;
+            if (nt_tc_aes_chk(16, 208, 16, 16) != 0) return 2;
+            if (nt_tc_aes_chk(16, 240, 16, 16) != 0) return 3;
+            if (nt_tc_aes_prv(0, 176, 0, 16) != 0) return 4;
+            if (nt_tc_ghash(16, 16) != 0) return 5;
+            if (nt_tc_sha512(8) != 0) return 6;
+            if (nt_tc_sha1(5) != 0) return 7;
+            MUST_TRAP(nt_tc_aes_chk(16, 160, 16, 16));
+            MUST_TRAP(nt_tc_aes_prv(16, 160, 16, 16));
+            MUST_TRAP(nt_tc_aes_chk(16, 176, 15, 16));
+            MUST_TRAP(nt_tc_aes_chk(8, 176, 16, 16));
+            MUST_TRAP(nt_tc_ghash(15, 16));
+            MUST_TRAP(nt_tc_ghash(16, 15));
+            MUST_TRAP(nt_tc_sha512(7));
+            MUST_TRAP(nt_tc_sha1(4));
+            return 0;
+        }
+        """
+    provide { std.sys.Host, std.sys.FsSys, std.os.FdAtSys, std.os.Libc } {
+        let host = std.os.host_arch()
+        if std.os.linux() && host == Option.Some(std.os.CpuArch.X86_64) {
+            let cc = ir_judge_cc()
+            assert cc != ""
+            let dir = std.os.temp_dir("/tmp", "blood-try-crypto") ?? return assert false
+            let ok = hptr_run_linked(cc, LlvmTarget.X86_64Linux, dir, c_src, x64_obj.view_of())
+            std.sys.Fs.remove_tree(dir) ?? return assert false
+            assert ok
+        } else if std.os.linux() && host == Option.Some(std.os.CpuArch.Aarch64) {
+            let cc = ir_judge_cc()
+            assert cc != ""
+            let dir = std.os.temp_dir("/tmp", "blood-try-crypto") ?? return assert false
+            let ok = hptr_run_linked(cc, LlvmTarget.Aarch64Linux, dir, c_src, a64_obj.view_of())
+            std.sys.Fs.remove_tree(dir) ?? return assert false
+            assert ok
+        } else if std.os.macos() && host == Option.Some(std.os.CpuArch.Aarch64) {
+            let base = provide { std.sys.SystemEnv } { std.sys.Env.var("TMPDIR") } ?? "/tmp"
+            let dir = std.os.temp_dir(if base.len() != 0u64 { base } else { "/tmp" }, "blood-try-crypto") ?? return assert false
+            let ok = hptr_run_linked("/usr/bin/clang", LlvmTarget.Aarch64MacOs, dir, c_src, mac_obj.view_of())
+            std.sys.Fs.remove_tree(dir) ?? return assert false
+            assert ok
+        }
+    }
+}
